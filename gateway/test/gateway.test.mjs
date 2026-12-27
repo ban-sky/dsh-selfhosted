@@ -202,6 +202,9 @@ test('gateway end-to-end: auth redirect, login page, session, proxy, logout', as
   assert.match(res.headers['content-security-policy'], /default-src 'none'/);
   assert.match(res.headers['content-security-policy'], /frame-ancestors 'none'/);
   assert.equal(res.headers['x-frame-options'], 'DENY');
+  // no-referrer makes Chromium send "Origin: null" on form POSTs, which would
+  // be rejected by the Origin check when the login page posts to /login.
+  assert.equal(res.headers['referrer-policy'], 'same-origin');
   assert.match(res.body, /Sign in · DeepSeek Harness/);
   assert.match(res.body, /action="\/login"/);
   assert.match(res.body, /dsh-selfhosted v/);
@@ -223,6 +226,18 @@ test('gateway end-to-end: auth redirect, login page, session, proxy, logout', as
       ...baseHeaders,
       'content-type': 'application/x-www-form-urlencoded',
       origin: 'https://evil.example.com',
+    },
+    body: form({ username: 'admin', password: 'correct horse battery staple', next: '/' }),
+  });
+  assert.equal(res.status, 403);
+
+  res = await request(port, {
+    method: 'POST',
+    path: '/login',
+    headers: {
+      ...baseHeaders,
+      'content-type': 'application/x-www-form-urlencoded',
+      origin: 'null',
     },
     body: form({ username: 'admin', password: 'correct horse battery staple', next: '/' }),
   });
