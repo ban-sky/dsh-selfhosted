@@ -31,9 +31,8 @@ jobs:
           bash scripts/smoke-test.sh > /tmp/smoke.log 2>&1
           status=$?
           cat /tmp/smoke.log
+          echo "smoke exit status: $status" >> /tmp/smoke.log
           if [ "$status" -ne 0 ]; then
-            tail -n 150 /tmp/smoke.log | while IFS= read -r line; do
-              echo "::error::${line//%/%%}"
-            done
+            python3 -c 'import pathlib; noise=("Extracting","Downloading","Pulling","Waiting","Download complete","Pull complete","Verifying","Already exists"); lines=[l.rstrip("\n") for l in pathlib.Path("/tmp/smoke.log").read_text(errors="replace").splitlines() if l.strip() and not any(k in l for k in noise)]; text="\n".join(lines[-120:]); escaped=text.replace("%","%25").replace("\r","").replace("\n","%0A"); print("::error::"+escaped)'
           fi
           exit "$status"
