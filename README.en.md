@@ -99,7 +99,7 @@ The app key is `dsh-custom`, so it can coexist with the official `deepseek-harne
   4. runs a real sign-in smoke test against the published image;
   5. produces `dsh-selfhosted-<version>.tar.gz`, `SHA256SUMS` and the GitHub Release.
 - **Daily sync** (`.github/workflows/sync-official.yml`): checks official GitHub tags daily at 03:23 Asia/Shanghai, selects the newest **stable or RC** version published to npm (not alpha/beta), bumps version files and `CHANGELOG`, commits to the default branch, tags and invokes the release workflow. A version can be requested manually; downgrades are refused.
-- **Auto-release current version** (`.github/workflows/release-current.yml`): when `VERSION` on the default branch is updated but its tag does not exist yet, creates the tag and invokes the release workflow; can also be triggered manually.
+- **Auto-release current version** (`.github/workflows/release-current.yml`): when `VERSION` on the default branch is updated but its tag does not exist, or its GitHub Release is missing / lacks assets, creates what is missing and invokes the release workflow; can also be triggered manually.
 - If a version's GitHub Release exists but lacks assets (for example after a failed build), the sync workflow republishes it.
 
 Release assets:

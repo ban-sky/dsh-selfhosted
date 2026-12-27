@@ -6,6 +6,9 @@ on:
     paths:
       - VERSION
       - .github/workflows/release-current.yml
+      - .github/workflows/release.yml
+      - scripts/smoke-test.sh
+      - docker-compose.yml
   workflow_dispatch:
 
 permissions:
@@ -22,12 +25,15 @@ jobs:
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
       created: ${{ steps.meta.outputs.created }}
+      release_present: ${{ steps.meta.outputs.release_present }}
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
       - id: meta
-        name: Ensure the VERSION tag exists
+        name: Ensure the VERSION tag and GitHub Release exist
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           version="$(tr -d '\r\n' < VERSION)"
           tag="v${version}"
@@ -41,10 +47,19 @@ jobs:
             echo "created=true" >> "$GITHUB_OUTPUT"
             echo "created tag ${tag}"
           fi
+          if gh release view "$tag" --json assets --jq '.assets[].name' > /tmp/assets 2>/dev/null \
+            && grep -qx "dsh-selfhosted-${version}.tar.gz" /tmp/assets \
+            && grep -qx 'SHA256SUMS' /tmp/assets; then
+            echo "release_present=true" >> "$GITHUB_OUTPUT"
+            echo "release ${tag} already has assets"
+          else
+            echo "release_present=false" >> "$GITHUB_OUTPUT"
+            echo "release ${tag} is missing or incomplete"
+          fi
 
   release:
     needs: prepare
-    if: needs.prepare.outputs.created == 'true'
+    if: needs.prepare.outputs.created == 'true' || needs.prepare.outputs.release_present != 'true'
     permissions:
       contents: write
       packages: write

@@ -18,7 +18,14 @@ cleanup() {
     docker compose -p "$PROJECT" -f "$TMP/docker-compose.yml" --project-directory "$TMP" logs --no-color >&2 || true
   fi
   docker compose -p "$PROJECT" -f "$TMP/docker-compose.yml" --project-directory "$TMP" down -v >/dev/null 2>&1 || true
-  rm -rf "$TMP"
+  # Bind-mounted data directories are owned by the container user (uid 1000),
+  # which can differ from the host runner user; fall back to sudo (CI) or leave
+  # the temporary directory behind without masking the test result.
+  if ! rm -rf "$TMP" 2>/dev/null; then
+    if command -v sudo >/dev/null 2>&1; then
+      sudo -n rm -rf "$TMP" 2>/dev/null || true
+    fi
+  fi
   exit "$status"
 }
 trap cleanup EXIT

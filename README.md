@@ -101,7 +101,7 @@ docker compose up -d
   4. 用真实镜像运行登录冒烟测试；
   5. 生成 `dsh-selfhosted-<版本>.tar.gz`、`SHA256SUMS` 与 Release。
 - **每日同步官方版本**（`.github/workflows/sync-official.yml`）：每天北京时间 03:23 检查官方 GitHub 标签，选择已发布到 npm 的最新**稳定版或 RC 版**（不跟踪 alpha/beta），自动更新版本文件与 `CHANGELOG`、提交到主分支、打标签并调用发布工作流。支持手动指定版本，且拒绝降级。
-- **自动补发布**（`.github/workflows/release-current.yml`）：主分支的 `VERSION` 被更新但对应标签尚不存在时，自动创建标签并调用发布工作流；也可以手动触发。
+- **自动补发布**（`.github/workflows/release-current.yml`）：主分支的 `VERSION` 被更新但对应标签尚不存在，或对应版本的 Release 缺失 / 资产不完整时，自动补齐并调用发布工作流；也可以手动触发。
 - 首次使用某个版本号时，如果 Release 已存在但资产不完整（例如上一次构建失败），同步工作流会重新发布。
 
 发布资产：

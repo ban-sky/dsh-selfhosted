@@ -117,7 +117,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ needs.verify.outputs.tag }}
+          ref: ${{ github.sha }}
 
       - name: Verify anonymous access to the image
         run: |
