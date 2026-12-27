@@ -25,11 +25,16 @@ jobs:
       - name: Verify version files and script syntax
         run: |
           node scripts/verify-version.mjs
+          node --test scripts/version-lib.test.mjs
           for file in scripts/*.mjs gateway/src/*.mjs gateway/test/*.mjs; do node --check "$file"; done
           bash -n scripts/smoke-test.sh docker/entrypoint.sh
 
       - name: Render 1Panel app template
-        run: node scripts/render-1panel.mjs --out dist/1panel --version "$(tr -d '\r\n' < VERSION)"
+        run: |
+          node scripts/render-1panel.mjs \
+            --out dist/1panel \
+            --version "$(tr -d '\r\n' < VERSION)" \
+            --dsh-version "$(tr -d '\r\n' < UPSTREAM_VERSION)"
 
       - name: Validate rendered 1Panel app
         run: |
@@ -45,7 +50,7 @@ jobs:
           test -f "$app/latest/docker-compose.yml"
           grep -q "ghcr.io/ban-sky/dsh-selfhosted:${version}" "$app/${version}/docker-compose.yml"
           grep -q 'ghcr.io/ban-sky/dsh-selfhosted:latest' "$app/latest/docker-compose.yml"
-          ! grep -rq '__DSH_VERSION__' "$app"
+          ! grep -rqE '__PROJECT_VERSION__|__DSH_VERSION__|__DSH_IMAGE_TAG__' "$app"
 
       - name: Gateway tests
         working-directory: gateway

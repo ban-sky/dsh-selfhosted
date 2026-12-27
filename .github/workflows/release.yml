@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing tag to release (vX.Y.Z or vX.Y.Z-rc.N)'
+        description: 'Existing project tag to release (vX.Y.Z or vX.Y.Z-rN)'
         required: true
         type: string
   workflow_call:
@@ -29,6 +29,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.version.outputs.version }}
+      dsh_version: ${{ steps.version.outputs.dsh_version }}
       tag: ${{ steps.version.outputs.tag }}
       prerelease: ${{ steps.version.outputs.prerelease }}
       image: ${{ steps.version.outputs.image }}
@@ -47,11 +48,13 @@ jobs:
           EXPECTED_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           version="$(tr -d '\r\n' < VERSION)"
+          dsh_version="$(tr -d '\r\n' < UPSTREAM_VERSION)"
           tag="$EXPECTED_TAG"
           image="ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
           package="${image##*/}"
           node scripts/verify-version.mjs
           echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "dsh_version=${dsh_version}" >> "$GITHUB_OUTPUT"
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
           echo "image=${image}" >> "$GITHUB_OUTPUT"
           echo "package=${package}" >> "$GITHUB_OUTPUT"
@@ -60,6 +63,9 @@ jobs:
           else
             echo "prerelease=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Version helper tests
+        run: node --test scripts/version-lib.test.mjs
 
       - name: Gateway tests
         working-directory: gateway
@@ -93,7 +99,7 @@ jobs:
             ${{ needs.verify.outputs.image }}:${{ needs.verify.outputs.version }}
             ${{ needs.verify.outputs.image }}:latest
           build-args: |
-            DSH_VERSION=${{ needs.verify.outputs.version }}
+            DSH_VERSION=${{ needs.verify.outputs.dsh_version }}
           provenance: false
           sbom: false
           cache-from: type=gha
@@ -151,10 +157,11 @@ jobs:
       - name: Render 1Panel app and package release assets
         run: |
           version="${{ needs.verify.outputs.version }}"
-          node scripts/render-1panel.mjs --out dist/1panel --version "$version"
+          dsh_version="${{ needs.verify.outputs.dsh_version }}"
+          node scripts/render-1panel.mjs --out dist/1panel --version "$version" --dsh-version "$dsh_version"
           stage="dist/release/dsh-selfhosted-${version}"
           mkdir -p "$stage/1panel"
-          cp docker-compose.yml .env.example VERSION LICENSE README.md README.en.md "$stage/"
+          cp docker-compose.yml .env.example VERSION UPSTREAM_VERSION LICENSE README.md README.en.md "$stage/"
           cp -R dist/1panel/dsh-custom "$stage/1panel/dsh-custom"
           tar -czf "dist/dsh-selfhosted-${version}.tar.gz" -C dist/release "dsh-selfhosted-${version}"
           (cd dist && sha256sum "dsh-selfhosted-${version}.tar.gz" > SHA256SUMS)
@@ -163,6 +170,7 @@ jobs:
         run: |
           node scripts/release-notes.mjs \
             --version "${{ needs.verify.outputs.version }}" \
+            --dsh-version "${{ needs.verify.outputs.dsh_version }}" \
             --tag "${{ needs.verify.outputs.tag }}" \
             --digest "${{ needs.image.outputs.digest }}" > release-notes.md
           cat release-notes.md

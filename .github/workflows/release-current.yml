@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - VERSION
+      - UPSTREAM_VERSION
       - .github/workflows/release-current.yml
       - .github/workflows/release.yml
       - scripts/smoke-test.sh

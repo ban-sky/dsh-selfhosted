@@ -2,9 +2,9 @@
 
 [中文](README.md) | English
 
-Self-hosted **DeepSeek Harness** that follows official releases, with a bundled HTTPS sign-in gateway, Docker Compose and a 1Panel app.
+Self-hosted **DeepSeek Harness** that follows the DSH version used by the official 1Panel app, with a bundled HTTPS sign-in gateway, Docker Compose and a 1Panel app.
 
-Current version: **0.4.0-rc.1** (corresponds to official `dsh-v0.4.0-rc.1`)
+Current version: **0.3.0-rc.5-r1** (based on official `dsh-v0.3.0-rc.5`; project revision `r1`)
 
 ## Why this project
 
@@ -52,7 +52,7 @@ Alternatively, download `dsh-selfhosted-<version>.tar.gz` from Releases and extr
 | `DSH_AUTH_USERNAME` | yes | `admin` | Sign-in username (letters, digits, `.`, `_`, `-`; 1–64 chars) |
 | `DSH_AUTH_PASSWORD` | yes | — | Sign-in password, at least 12 characters |
 | `DSH_HOST_PORT` | no | `10443` | Host HTTPS port |
-| `DSH_VERSION` | no | current version | Image tag; defaults to the current version |
+| `DSH_IMAGE_TAG` | no | current project version | Image tag (project version; defaults to `VERSION`) |
 | `DSH_PUBLIC_URL` | no | `https://$HTTPS_ACCESS_HOST:$DSH_HOST_PORT` | URL users open in the browser |
 | `DSH_TLS_CERT` / `DSH_TLS_KEY` | no | — | In-container paths to custom certificate/key; set together |
 | `DSH_SESSION_TTL_HOURS` | no | `168` | Session lifetime (1–720 hours) |
@@ -81,7 +81,7 @@ Add to the `environment` section of `docker-compose.yml` (paths inside the conta
 
 1. Open **App Store** in 1Panel.
 2. Add the local app store [`ban-sky/appstore`](https://github.com/ban-sky/appstore) by following its README (copy `apps/` into 1Panel's local app directory).
-3. Install **DeepSeek Harness 自托管版**:
+3. Install **DeepSeek Harness（DSH）自托管版**:
    - HTTPS Port: default `10443`
    - Access Address: IPv4 or hostname used in the browser
    - Web Username / Password: password at least 12 characters
@@ -90,7 +90,7 @@ The app key is `dsh-custom`, so it can coexist with the official `deepseek-harne
 
 ## Build, release and daily updates
 
-- **Versioning**: versions follow official DeepSeek Harness. Official tag `dsh-vX.Y.Z` / `dsh-vX.Y.Z-rc.N` maps to this project's tag `vX.Y.Z` / `vX.Y.Z-rc.N`.
+- **Versioning**: project versions map to official DeepSeek Harness versions. The first release uses the upstream version (for example `0.3.0-rc.5`); later project builds use `<upstream>-r<revision>` (for example `0.3.0-rc.5-r1`). The upstream version is stored separately in `UPSTREAM_VERSION`. Project tags are `v<project version>` and image tags use the project version.
 - **CI** (`.github/workflows/ci.yml`): gateway unit/integration tests, version consistency, template rendering, shell syntax checks and Compose config validation.
 - **Release** (`.github/workflows/release.yml`): runs on `v*` tag pushes, manual dispatch or calls from the sync workflow:
   1. verifies version files match the tag and runs tests;
@@ -98,13 +98,13 @@ The app key is `dsh-custom`, so it can coexist with the official `deepseek-harne
   3. attempts to make the GHCR package public and verifies anonymous pulls;
   4. runs a real sign-in smoke test against the published image;
   5. produces `dsh-selfhosted-<version>.tar.gz`, `SHA256SUMS` and the GitHub Release.
-- **Daily sync** (`.github/workflows/sync-official.yml`): checks official GitHub tags daily at 03:23 Asia/Shanghai, selects the newest **stable or RC** version published to npm (not alpha/beta), bumps version files and `CHANGELOG`, commits to the default branch, tags and invokes the release workflow. A version can be requested manually; downgrades are refused.
+- **Daily sync** (`.github/workflows/sync-official.yml`): checks the `apps/deepseek-harness` version directory in `1Panel-dev/appstore` daily at 03:23 Asia/Shanghai, follows the DSH version shipped by the official 1Panel app (which must also be published to npm), bumps `VERSION`, `UPSTREAM_VERSION`, other version files and `CHANGELOG`, commits to the default branch, tags and invokes the release workflow. If the target tag is already taken it increments `-rN`; a project version or DSH version can be requested manually, and downgrades are refused.
 - **Auto-release current version** (`.github/workflows/release-current.yml`): when `VERSION` on the default branch is updated but its tag does not exist, or its GitHub Release is missing / lacks assets, creates what is missing and invokes the release workflow; can also be triggered manually.
-- If a version's GitHub Release exists but lacks assets (for example after a failed build), the sync workflow republishes it.
+- If a version's GitHub Release exists but lacks assets (for example after a failed build), the sync workflow republishes it. The `v0.4.0-rc.1` tag is kept as an optional build and is not followed by default.
 
 Release assets:
 
-- `dsh-selfhosted-<version>.tar.gz`: Compose file, `.env.example`, VERSION, LICENSE, READMEs and the rendered 1Panel app directory;
+- `dsh-selfhosted-<version>.tar.gz`: Compose file, `.env.example`, VERSION, UPSTREAM_VERSION, LICENSE, READMEs and the rendered 1Panel app directory;
 - `SHA256SUMS`: SHA-256 checksum of the archive.
 
 ## Local development and tests
@@ -115,18 +115,19 @@ Node.js 24 is required (matching the image runtime).
 # Gateway tests (no dependencies to install)
 (cd gateway && npm test)
 
-# Version consistency
+# Version consistency and version helper tests
 node scripts/verify-version.mjs
+node --test scripts/version-lib.test.mjs
 
 # Render the 1Panel app template
-node scripts/render-1panel.mjs --out dist/1panel --version "$(cat VERSION)"
+node scripts/render-1panel.mjs --out dist/1panel --version "$(cat VERSION)" --dsh-version "$(cat UPSTREAM_VERSION)"
 
 # Maintainer: bump the version
-node scripts/bump-version.mjs 0.4.0-rc.1
+node scripts/bump-version.mjs --dsh 0.3.0-rc.5 --project 0.3.0-rc.5-r1
 
-# Check the latest official version / a specific version
+# Check the official 1Panel app version / a specific project version
 node scripts/check-upstream.mjs
-node scripts/check-upstream.mjs --version 0.4.0-rc.1
+node scripts/check-upstream.mjs --version 0.3.0-rc.5-r2
 
 # Sign-in smoke test against the published image (needs Docker + Compose v2)
 bash scripts/smoke-test.sh

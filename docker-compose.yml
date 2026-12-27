@@ -1,6 +1,6 @@
 services:
   dsh-selfhosted:
-    image: ghcr.io/ban-sky/dsh-selfhosted:${DSH_VERSION:-latest}
+    image: ghcr.io/ban-sky/dsh-selfhosted:${DSH_IMAGE_TAG:-0.3.0-rc.5-r1}
     restart: unless-stopped
     ports:
       - "${DSH_HOST_PORT:-10443}:8443"

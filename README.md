@@ -2,9 +2,9 @@
 
 中文 | [English](README.en.md)
 
-自托管版 **DeepSeek Harness**：跟随官方版本，自带独立的 HTTPS 登录网关，提供 Docker Compose 与 1Panel 应用。
+自托管版 **DeepSeek Harness**：跟随 1Panel 官方应用所用的 DSH 版本，自带独立的 HTTPS 登录网关，提供 Docker Compose 与 1Panel 应用。
 
-当前版本：**0.4.0-rc.1**（对应官方 `dsh-v0.4.0-rc.1`）
+当前版本：**0.3.0-rc.5-r1**（基于官方 `dsh-v0.3.0-rc.5`；项目修订号 `r1`）
 
 ## 为什么有这个项目
 
@@ -52,7 +52,7 @@ docker compose up -d
 | `DSH_AUTH_USERNAME` | 是 | `admin` | 登录用户名（字母、数字、`.`、`_`、`-`，1–64 位） |
 | `DSH_AUTH_PASSWORD` | 是 | — | 登录密码，至少 12 位 |
 | `DSH_HOST_PORT` | 否 | `10443` | 宿主机 HTTPS 端口映射 |
-| `DSH_VERSION` | 否 | 当前版本 | 镜像标签，默认与当前版本一致 |
+| `DSH_IMAGE_TAG` | 否 | 当前项目版本 | 镜像标签（项目版本，默认与 `VERSION` 一致） |
 | `DSH_PUBLIC_URL` | 否 | `https://$HTTPS_ACCESS_HOST:$DSH_HOST_PORT` | 浏览器最终访问的 URL |
 | `DSH_TLS_CERT` / `DSH_TLS_KEY` | 否 | — | 自定义证书与私钥的容器内路径，需同时设置 |
 | `DSH_SESSION_TTL_HOURS` | 否 | `168` | 会话有效期（1–720 小时） |
@@ -83,7 +83,7 @@ docker compose up -d
 
 1. 登录 1Panel，打开「应用商店」。
 2. 安装或添加本地应用商店 [`ban-sky/appstore`](https://github.com/ban-sky/appstore)；按该仓库 README 将 `apps/` 复制到 1Panel 的本地应用目录。
-3. 在商店中搜索「DeepSeek Harness 自托管版」并安装：
+3. 在商店中搜索「DeepSeek Harness（DSH）自托管版」并安装：
    - HTTPS 端口：默认 `10443`
    - 访问地址：浏览器实际使用的 IPv4 或主机名
    - Web 用户名 / 密码：密码至少 12 位
@@ -92,7 +92,7 @@ docker compose up -d
 
 ## 构建、发布与自动更新
 
-- **版本号**：与 DeepSeek Harness 官方版本一致。官方标签 `dsh-vX.Y.Z` / `dsh-vX.Y.Z-rc.N` 对应本项目标签 `vX.Y.Z` / `vX.Y.Z-rc.N`。
+- **版本号**：项目版本与 DeepSeek Harness 官方版本对应。首个版本直接使用上游版本（例如 `0.3.0-rc.5`），之后使用 `<上游版本>-r<修订号>`（例如 `0.3.0-rc.5-r1`）；上游版本单独记录在 `UPSTREAM_VERSION`。项目标签为 `v<项目版本>`，镜像标签使用项目版本。
 - **CI**（`.github/workflows/ci.yml`）：运行网关单元/集成测试、版本一致性校验、模板渲染、Shell 语法检查与 Compose 配置校验。
 - **发布**（`.github/workflows/release.yml`）：在 `v*` 标签推送时运行，也可手动指定标签或由同步工作流调用：
   1. 校验版本文件与标签一致并运行测试；
@@ -100,13 +100,13 @@ docker compose up -d
   3. 尝试将 GHCR 包设为公开，并验证匿名可拉取；
   4. 用真实镜像运行登录冒烟测试；
   5. 生成 `dsh-selfhosted-<版本>.tar.gz`、`SHA256SUMS` 与 Release。
-- **每日同步官方版本**（`.github/workflows/sync-official.yml`）：每天北京时间 03:23 检查官方 GitHub 标签，选择已发布到 npm 的最新**稳定版或 RC 版**（不跟踪 alpha/beta），自动更新版本文件与 `CHANGELOG`、提交到主分支、打标签并调用发布工作流。支持手动指定版本，且拒绝降级。
+- **每日同步官方版本**（`.github/workflows/sync-official.yml`）：每天北京时间 03:23 检查 `1Panel-dev/appstore` 的 `apps/deepseek-harness` 版本目录，跟随 1Panel 官方应用所提供的 DSH 版本（并要求该版本已发布到 npm），自动更新 `VERSION`、`UPSTREAM_VERSION` 等版本文件与 `CHANGELOG`、提交到主分支、打标签并调用发布工作流。若目标版本标签已被占用会自动递增 `-rN`；支持手动指定项目版本或 DSH 版本，且拒绝降级。
 - **自动补发布**（`.github/workflows/release-current.yml`）：主分支的 `VERSION` 被更新但对应标签尚不存在，或对应版本的 Release 缺失 / 资产不完整时，自动补齐并调用发布工作流；也可以手动触发。
-- 首次使用某个版本号时，如果 Release 已存在但资产不完整（例如上一次构建失败），同步工作流会重新发布。
+- 首次使用某个版本号时，如果 Release 已存在但资产不完整（例如上一次构建失败），同步工作流会重新发布。`v0.4.0-rc.1` 作为可选标签保留，不参与默认跟进。
 
 发布资产：
 
-- `dsh-selfhosted-<版本>.tar.gz`：Compose 文件、`.env.example`、VERSION、LICENSE、README 与渲染后的 1Panel 应用目录；
+- `dsh-selfhosted-<版本>.tar.gz`：Compose 文件、`.env.example`、VERSION、UPSTREAM_VERSION、LICENSE、README 与渲染后的 1Panel 应用目录；
 - `SHA256SUMS`：上述压缩包的 SHA-256 校验和。
 
 ## 本地开发与测试
@@ -117,18 +117,19 @@ docker compose up -d
 # 网关测试（无需安装依赖）
 (cd gateway && npm test)
 
-# 版本一致性检查
+# 版本一致性检查与版本脚本测试
 node scripts/verify-version.mjs
+node --test scripts/version-lib.test.mjs
 
 # 渲染 1Panel 应用模板
-node scripts/render-1panel.mjs --out dist/1panel --version "$(cat VERSION)"
+node scripts/render-1panel.mjs --out dist/1panel --version "$(cat VERSION)" --dsh-version "$(cat UPSTREAM_VERSION)"
 
 # 升级版本（维护者）
-node scripts/bump-version.mjs 0.4.0-rc.1
+node scripts/bump-version.mjs --dsh 0.3.0-rc.5 --project 0.3.0-rc.5-r1
 
-# 检查官方最新版本 / 部分参数
+# 检查 1Panel 官方应用版本 / 指定项目版本
 node scripts/check-upstream.mjs
-node scripts/check-upstream.mjs --version 0.4.0-rc.1
+node scripts/check-upstream.mjs --version 0.3.0-rc.5-r2
 
 # 用已发布的镜像做登录冒烟测试（需要 Docker 与 Docker Compose v2）
 bash scripts/smoke-test.sh

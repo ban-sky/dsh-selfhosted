@@ -1,6 +1,20 @@
 # 更新日志
 
-本项目版本号与 DeepSeek Harness 官方版本保持一致（例如官方 `dsh-v0.3.0-rc.5` 对应本项目 `v0.3.0-rc.5`）。日期均为 Asia/Shanghai 时区。
+本项目版本与 DeepSeek Harness 官方版本对应：首个版本直接使用上游版本（例如 `0.3.0-rc.5`），后续项目修订追加 `-r<修订号>`（例如 `0.3.0-rc.5-r1`）。上游 DSH 版本记录在 `UPSTREAM_VERSION`。日期均为 Asia/Shanghai 时区。
+
+## [0.3.0-rc.5-r1] - 2026-12-28
+
+### Changed
+
+- 默认基线回到 1Panel 官方 `deepseek-harness` 应用当前版本 `0.3.0-rc.5`；版本文件拆分为 `VERSION`（项目/镜像版本）与 `UPSTREAM_VERSION`（DSH 上游版本），镜像标签使用项目版本。
+- 每日同步改为跟随 `1Panel-dev/appstore` 的 `apps/deepseek-harness` 版本目录，并校验对应 DSH 版本已发布到 npm；不再直接跟随 DSH GitHub 最新标签。
+- 1Panel 应用模板对齐官方结构：根 `data.yml` 与版本 `data.yml` 补充 11 种语言的名称/描述/表单标签，compose 对齐官方格式，README 补充访问、证书和数据目录说明；保留独立应用 key `dsh-custom` 与内置登录网关。
+- Docker/Compose/README 文档改用 `DSH_IMAGE_TAG` 表示镜像标签，`DSH_VERSION` 仅表示镜像内 DSH 上游版本；`bump-version.mjs` 支持 `--dsh` 与 `--project`。
+
+### Fixed
+
+- 包含此前“通过 IP 直接访问时登录表单返回 403 Forbidden”的修复（登录页 `Referrer-Policy: same-origin`）。
+- 自动同步在目标项目标签已被占用时自动递增 `-rN`，避免复用或移动已有标签；同步工作流同时提交 `UPSTREAM_VERSION` 与 `docker-compose.yml`。
 
 ## [0.4.0-rc.1] - 2026-12-27
 

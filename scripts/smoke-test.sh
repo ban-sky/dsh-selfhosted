@@ -31,7 +31,7 @@ cleanup() {
 trap cleanup EXIT
 
 cp "$ROOT/docker-compose.yml" "$TMP/docker-compose.yml"
-export DSH_VERSION="$VERSION"
+export DSH_IMAGE_TAG="$VERSION"
 export DSH_HOST_PORT="$PORT"
 export HTTPS_ACCESS_HOST="localhost"
 export DSH_AUTH_USERNAME="admin"

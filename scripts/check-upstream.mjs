@@ -1,13 +1,22 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  compareDshVersions,
+  formatProjectVersion,
+  parseProjectVersion,
+  validateDshVersion,
+} from './version-lib.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const UPSTREAM_REPO = process.env.UPSTREAM_REPO || 'deepseek-ai/deepseek-harness';
 const SELF_REPO = process.env.GITHUB_REPOSITORY || '';
 const TOKEN = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '';
 const API = 'https://api.github.com';
+const APPSTORE_REPO = process.env.APPSTORE_REPO || '1Panel-dev/appstore';
+const APPSTORE_BRANCH = process.env.APPSTORE_BRANCH || 'dev';
+const APP_PACKAGE = process.env.APP_PACKAGE || 'deepseek-harness';
+const NPM_PACKAGE = '@deepseek-ai/dsh';
 
 const args = process.argv.slice(2);
 function argValue(name) {
@@ -15,59 +24,12 @@ function argValue(name) {
   return index >= 0 ? args[index + 1] : undefined;
 }
 
-function normalizeVersion(value) {
-  return String(value ?? '').trim().replace(/^dsh-v/i, '').replace(/^v/i, '');
-}
-
-function validateVersion(version) {
-  if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) {
-    throw new Error(`invalid version: ${version}`);
-  }
-  return version;
-}
-
-/** Parse an official tag (dsh-vX.Y.Z[-pre.N]); returns null for other tags. */
-export function parseUpstreamTag(name) {
-  const match = /^dsh-v(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)\.(\d+))?$/.exec(name);
-  if (!match) return null;
-  const [, major, minor, patch, pre, preNumber] = match;
-  return {
-    version: `${major}.${minor}.${patch}${pre ? `-${pre}.${preNumber}` : ''}`,
-    major: Number(major),
-    minor: Number(minor),
-    patch: Number(patch),
-    prerelease: pre ? { name: pre, number: Number(preNumber) } : null,
-  };
-}
-
-function compareParsed(a, b) {
-  for (const key of ['major', 'minor', 'patch']) {
-    if (a[key] !== b[key]) return a[key] - b[key];
-  }
-  if (a.prerelease && !b.prerelease) return -1;
-  if (!a.prerelease && b.prerelease) return 1;
-  if (!a.prerelease && !b.prerelease) return 0;
-  const order = { alpha: 0, beta: 1, rc: 2 };
-  const byName = (order[a.prerelease.name] ?? 0) - (order[b.prerelease.name] ?? 0);
-  if (byName !== 0) return byName;
-  return a.prerelease.number - b.prerelease.number;
-}
-
-export function compareVersions(a, b) {
-  const parsedA = parseUpstreamTag(`dsh-v${a}`) ?? parseUpstreamTag(`dsh-v${a}-rc.0`);
-  const parsedB = parseUpstreamTag(`dsh-v${b}`) ?? parseUpstreamTag(`dsh-v${b}-rc.0`);
-  if (!parsedA || !parsedB) throw new Error(`cannot compare versions: ${a}, ${b}`);
-  const result = compareParsed(parsedA, parsedB);
-  if (result === 0 && a !== b) return a < b ? -1 : 1;
-  return result;
-}
-
-async function githubFetch(url) {
+async function githubFetch(url, { auth = Boolean(TOKEN) } = {}) {
   const headers = {
     'user-agent': 'dsh-selfhosted-sync',
     accept: 'application/vnd.github+json',
   };
-  if (TOKEN) headers.authorization = `Bearer ${TOKEN}`;
+  if (auth && TOKEN) headers.authorization = `Bearer ${TOKEN}`;
   const response = await fetch(url, { headers });
   if (!response.ok) {
     throw new Error(`GitHub request failed: ${response.status} ${response.statusText} (${url})`);
@@ -75,18 +37,8 @@ async function githubFetch(url) {
   return response.json();
 }
 
-async function fetchUpstreamTags() {
-  const tags = [];
-  for (let page = 1; page <= 5; page += 1) {
-    const batch = await githubFetch(`${API}/repos/${UPSTREAM_REPO}/tags?per_page=100&page=${page}`);
-    tags.push(...batch);
-    if (batch.length < 100) break;
-  }
-  return tags;
-}
-
 async function npmHasVersion(version) {
-  const response = await fetch('https://registry.npmjs.org/@deepseek-ai%2Fdsh', {
+  const response = await fetch(`https://registry.npmjs.org/${NPM_PACKAGE.replace('/', '%2F')}`, {
     headers: { accept: 'application/vnd.npm.install-v1+json' },
   });
   if (!response.ok) {
@@ -96,23 +48,64 @@ async function npmHasVersion(version) {
   return Boolean(metadata.versions && metadata.versions[version]);
 }
 
-async function resolveLatestUpstreamVersion() {
-  const tags = await fetchUpstreamTags();
-  const candidates = [];
-  const seen = new Set();
-  for (const tag of tags) {
-    const parsed = parseUpstreamTag(tag.name);
-    if (!parsed) continue;
-    if (parsed.prerelease && parsed.prerelease.name !== 'rc') continue; // stable releases and rc only
-    if (seen.has(parsed.version)) continue;
-    seen.add(parsed.version);
-    candidates.push(parsed);
+/**
+ * The sync target is the version directory shipped by the official 1Panel
+ * deepseek-harness app, not the newest tag in the DSH repository. This keeps
+ * the self-hosted app aligned with what 1Panel's app store offers.
+ */
+async function fetchOfficialAppVersions() {
+  const url = `${API}/repos/${APPSTORE_REPO}/contents/apps/${APP_PACKAGE}?ref=${encodeURIComponent(APPSTORE_BRANCH)}`;
+  const entries = await githubFetch(url, { auth: false });
+  if (!Array.isArray(entries)) throw new Error(`unexpected contents response from ${url}`);
+  const versions = [];
+  for (const entry of entries) {
+    if (entry.type !== 'dir') continue;
+    const parsed = parseProjectVersion(entry.name);
+    if (!parsed || parsed.revision !== 0) continue;
+    try {
+      if (validateDshVersion(parsed.dshVersion) !== parsed.dshVersion) continue;
+    } catch {
+      continue;
+    }
+    versions.push(parsed.dshVersion);
   }
-  candidates.sort((a, b) => compareParsed(b, a));
-  for (const candidate of candidates) {
-    if (await npmHasVersion(candidate.version)) return candidate.version;
+  versions.sort((a, b) => compareDshVersions(b, a));
+  return [...new Set(versions)];
+}
+
+async function resolveOfficialTarget() {
+  const official = await fetchOfficialAppVersions();
+  if (official.length === 0) {
+    throw new Error(`no version directories found in ${APPSTORE_REPO} apps/${APP_PACKAGE}`);
   }
-  throw new Error(`no published stable/rc version found in ${UPSTREAM_REPO}`);
+  console.log(`official 1Panel app versions: ${official.join(', ')}`);
+  for (const version of official) {
+    if (await npmHasVersion(version)) {
+      if (version !== official[0]) {
+        console.log(`newer official version ${official[0]} is not published on npm yet; using ${version}`);
+      }
+      return version;
+    }
+    console.log(`official version ${version} is not published on npm yet; trying an older one`);
+  }
+  throw new Error(`no version of ${NPM_PACKAGE} matching ${APPSTORE_REPO} apps/${APP_PACKAGE} is published`);
+}
+
+async function tagExists(tag) {
+  if (!SELF_REPO) return false;
+  const headers = {
+    'user-agent': 'dsh-selfhosted-sync',
+    accept: 'application/vnd.github+json',
+  };
+  if (TOKEN) headers.authorization = `Bearer ${TOKEN}`;
+  const response = await fetch(`${API}/repos/${SELF_REPO}/git/ref/tags/${encodeURIComponent(tag)}`, {
+    headers,
+  });
+  if (response.status === 404) return false;
+  if (!response.ok) {
+    throw new Error(`tag lookup failed: ${response.status} ${response.statusText} (${tag})`);
+  }
+  return true;
 }
 
 async function releaseExists(version) {
@@ -133,47 +126,93 @@ async function releaseExists(version) {
   return names.has(`dsh-selfhosted-${version}.tar.gz`) && names.has('SHA256SUMS');
 }
 
-function readCurrentVersion() {
-  const candidate = join(ROOT, 'VERSION');
-  if (!existsSync(candidate)) throw new Error('VERSION file is missing');
-  return validateVersion(normalizeVersion(readFileSync(candidate, 'utf8')));
+function readCurrent() {
+  const versionFile = join(ROOT, 'VERSION');
+  if (!existsSync(versionFile)) throw new Error('VERSION file is missing');
+  const current = parseProjectVersion(readFileSync(versionFile, 'utf8'));
+  if (!current) throw new Error(`invalid VERSION file: ${readFileSync(versionFile, 'utf8').trim()}`);
+  const upstreamFile = join(ROOT, 'UPSTREAM_VERSION');
+  if (existsSync(upstreamFile)) {
+    const upstream = validateDshVersion(readFileSync(upstreamFile, 'utf8'));
+    if (upstream !== current.dshVersion) {
+      throw new Error(`VERSION base (${current.dshVersion}) != UPSTREAM_VERSION (${upstream})`);
+    }
+  }
+  return current;
+}
+
+async function nextUnusedProjectVersion(dshVersion) {
+  for (let revision = 0; revision <= 100; revision += 1) {
+    const candidate = formatProjectVersion(dshVersion, revision);
+    if (!(await tagExists(`v${candidate}`))) return candidate;
+  }
+  throw new Error(`no free project version found for DSH ${dshVersion}`);
+}
+
+async function resolveTargetProjectVersion({ input, current }) {
+  let targetDsh;
+  let requestedRevision;
+  if (input) {
+    const parsedInput = parseProjectVersion(input);
+    if (!parsedInput) throw new Error(`invalid version input: ${input}`);
+    targetDsh = parsedInput.dshVersion;
+    if (parsedInput.revision > 0) requestedRevision = parsedInput.revision;
+    const comparison = compareDshVersions(targetDsh, current.dshVersion);
+    if (comparison < 0) {
+      throw new Error(`refusing to downgrade from ${current.dshVersion} to ${targetDsh}`);
+    }
+    if (comparison === 0) {
+      const nextRevision = requestedRevision ?? current.revision;
+      if (nextRevision < current.revision) {
+        throw new Error(`refusing to downgrade project version from ${current.version}`);
+      }
+      return formatProjectVersion(targetDsh, nextRevision);
+    }
+    if (requestedRevision !== undefined) {
+      const candidate = formatProjectVersion(targetDsh, requestedRevision);
+      if (candidate !== current.version && (await tagExists(`v${candidate}`))) {
+        throw new Error(`tag v${candidate} already exists; choose another revision`);
+      }
+      return candidate;
+    }
+    return nextUnusedProjectVersion(targetDsh);
+  }
+
+  const official = await resolveOfficialTarget();
+  console.log(`latest published official 1Panel app version: ${official}`);
+  const comparison = compareDshVersions(official, current.dshVersion);
+  if (comparison < 0) {
+    console.log(
+      `official 1Panel app version (${official}) is older than the current DSH base (${current.dshVersion}); keeping ${current.version}`,
+    );
+    return current.version;
+  }
+  if (comparison === 0) return current.version;
+  return nextUnusedProjectVersion(official);
 }
 
 async function main() {
-  const current = readCurrentVersion();
-  const inputRaw = argValue('version') ?? process.env.INPUT_VERSION ?? '';
-  const input = inputRaw ? validateVersion(normalizeVersion(inputRaw)) : '';
+  const current = readCurrent();
+  const inputRaw = (argValue('version') ?? process.env.INPUT_VERSION ?? '').trim();
 
-  let target;
-  if (input) {
-    target = input;
-    if (compareVersions(target, current) < 0) {
-      throw new Error(`refusing to downgrade from ${current} to ${target}`);
-    }
-    console.log(`requested version: ${target}`);
-  } else {
-    const upstream = await resolveLatestUpstreamVersion();
-    target = compareVersions(upstream, current) < 0 ? current : upstream;
-    console.log(`latest upstream stable/rc release: ${upstream}`);
-    if (compareVersions(upstream, current) < 0) {
-      console.log(`upstream (${upstream}) is older than the current version (${current}); keeping ${current}`);
-    }
-  }
-
+  const target = await resolveTargetProjectVersion({ input: inputRaw, current });
+  const targetParsed = parseProjectVersion(target);
+  if (!targetParsed) throw new Error(`invalid resolved version: ${target}`);
   const released = await releaseExists(target);
-  const needsUpdate = target !== current;
+  const needsUpdate = target !== current.version;
   const needsRelease = !released;
   const outputs = {
     version: target,
+    dsh_version: targetParsed.dshVersion,
     tag: `v${target}`,
-    current,
+    current: current.version,
+    current_dsh_version: current.dshVersion,
     needs_update: String(needsUpdate),
     needs_release: String(needsRelease),
     release_exists: String(released),
   };
 
   if (process.env.GITHUB_OUTPUT) {
-    const { appendFileSync } = await import('node:fs');
     appendFileSync(
       process.env.GITHUB_OUTPUT,
       Object.entries(outputs)
@@ -182,8 +221,8 @@ async function main() {
     );
   }
 
-  console.log(`current: ${current}`);
-  console.log(`target: ${target}`);
+  console.log(`current: ${current.version} (DSH ${current.dshVersion})`);
+  console.log(`target: ${target} (DSH ${targetParsed.dshVersion})`);
   console.log(`release exists with assets: ${released}`);
   console.log(`needs update: ${needsUpdate}`);
   console.log(`needs release: ${needsRelease}`);
