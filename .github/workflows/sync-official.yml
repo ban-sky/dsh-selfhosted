@@ -1,0 +1,88 @@
+name: Sync official release
+
+on:
+  schedule:
+    # 03:23 Asia/Shanghai every day
+    - cron: '23 19 * * *'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release (X.Y.Z or X.Y.Z-rc.N); leave empty for the latest stable/rc'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: sync-official
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      tag: ${{ steps.check.outputs.tag }}
+      needs_update: ${{ steps.check.outputs.needs_update }}
+      needs_release: ${{ steps.check.outputs.needs_release }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: node scripts/check-upstream.mjs
+
+  bump:
+    needs: detect
+    if: needs.detect.outputs.needs_update == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Bump version, commit, tag and push
+        env:
+          VERSION: ${{ needs.detect.outputs.version }}
+          TAG: ${{ needs.detect.outputs.tag }}
+        run: |
+          node scripts/bump-version.mjs "$VERSION"
+          node scripts/verify-version.mjs
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add VERSION gateway/package.json Dockerfile .env.example CHANGELOG.md
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: 同步 DeepSeek Harness 至 v${VERSION}"
+            git push origin "HEAD:${{ github.event.repository.default_branch }}"
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1; then
+            echo "tag ${TAG} already exists"
+          else
+            git tag "$TAG"
+            git push origin "refs/tags/${TAG}"
+          fi
+
+  release:
+    needs: [detect, bump]
+    # Run when a new release is needed: either a version bump succeeded, or
+    # the version already matched and only its GitHub Release is missing.
+    if: >
+      needs.detect.outputs.needs_release == 'true' &&
+      (needs.detect.outputs.needs_update != 'true' || needs.bump.result == 'success')
+    permissions:
+      contents: write
+      packages: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.detect.outputs.tag }}

@@ -1,0 +1,188 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to release (vX.Y.Z or vX.Y.Z-rc.N)'
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      tag:
+        description: 'Tag to release'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      image: ${{ steps.version.outputs.image }}
+      package: ${{ steps.version.outputs.package }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Resolve and verify version
+        id: version
+        env:
+          EXPECTED_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          version="$(tr -d '\r\n' < VERSION)"
+          tag="$EXPECTED_TAG"
+          image="ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
+          package="${image##*/}"
+          node scripts/verify-version.mjs
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "image=${image}" >> "$GITHUB_OUTPUT"
+          echo "package=${package}" >> "$GITHUB_OUTPUT"
+          if [[ "$version" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Gateway tests
+        working-directory: gateway
+        run: npm test
+
+  image:
+    needs: verify
+    runs-on: ubuntu-24.04
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.verify.outputs.tag }}
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push multi-architecture image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ needs.verify.outputs.image }}:${{ needs.verify.outputs.version }}
+            ${{ needs.verify.outputs.image }}:latest
+          build-args: |
+            DSH_VERSION=${{ needs.verify.outputs.version }}
+          provenance: false
+          sbom: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # First publication of a GHCR package may require an account-level
+      # action; the smoke job still verifies anonymous access and fails if
+      # the package remains private.
+      - name: Try to make the GHCR package public
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sleep 5
+          gh api --method PATCH "/user/packages/container/${{ needs.verify.outputs.package }}" \
+            -f visibility=public
+
+  smoke:
+    needs: [verify, image]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.verify.outputs.tag }}
+
+      - name: Verify anonymous access to the image
+        run: |
+          docker logout ghcr.io >/dev/null 2>&1 || true
+          docker manifest inspect "${{ needs.verify.outputs.image }}:${{ needs.verify.outputs.version }}" >/dev/null
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Sign-in smoke test against the published image
+        env:
+          SMOKE_VERSION: ${{ needs.verify.outputs.version }}
+        run: bash scripts/smoke-test.sh
+
+  release:
+    needs: [verify, image, smoke]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.verify.outputs.tag }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Render 1Panel app and package release assets
+        run: |
+          version="${{ needs.verify.outputs.version }}"
+          node scripts/render-1panel.mjs --out dist/1panel --version "$version"
+          stage="dist/release/dsh-selfhosted-${version}"
+          mkdir -p "$stage/1panel"
+          cp docker-compose.yml .env.example VERSION LICENSE README.md README.en.md "$stage/"
+          cp -R dist/1panel/dsh-custom "$stage/1panel/dsh-custom"
+          tar -czf "dist/dsh-selfhosted-${version}.tar.gz" -C dist/release "dsh-selfhosted-${version}"
+          (cd dist && sha256sum "dsh-selfhosted-${version}.tar.gz" > SHA256SUMS)
+
+      - name: Generate release notes
+        run: |
+          node scripts/release-notes.mjs \
+            --version "${{ needs.verify.outputs.version }}" \
+            --tag "${{ needs.verify.outputs.tag }}" \
+            --digest "${{ needs.image.outputs.digest }}" > release-notes.md
+          cat release-notes.md
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="${{ needs.verify.outputs.version }}"
+          tag="${{ needs.verify.outputs.tag }}"
+          archive="dist/dsh-selfhosted-${version}.tar.gz"
+          flags=()
+          if [ "${{ needs.verify.outputs.prerelease }}" = "true" ]; then
+            flags+=(--prerelease)
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release edit "$tag" --title "v${version}" --notes-file release-notes.md "${flags[@]}"
+            gh release upload "$tag" "$archive" dist/SHA256SUMS --clobber
+          else
+            gh release create "$tag" "$archive" dist/SHA256SUMS \
+              --title "v${version}" --notes-file release-notes.md "${flags[@]}"
+          fi
+          assets="$(gh release view "$tag" --json assets --jq '.assets[].name')"
+          grep -qx "dsh-selfhosted-${version}.tar.gz" <<<"$assets"
+          grep -qx 'SHA256SUMS' <<<"$assets"

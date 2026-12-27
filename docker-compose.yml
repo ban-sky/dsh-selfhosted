@@ -1,0 +1,36 @@
+services:
+  dsh-selfhosted:
+    image: ghcr.io/ban-sky/dsh-selfhosted:${DSH_VERSION:-latest}
+    restart: unless-stopped
+    ports:
+      - "${DSH_HOST_PORT:-10443}:8443"
+    environment:
+      HTTPS_ACCESS_HOST: ${HTTPS_ACCESS_HOST:?set HTTPS_ACCESS_HOST in .env}
+      DSH_AUTH_USERNAME: ${DSH_AUTH_USERNAME:-admin}
+      DSH_AUTH_PASSWORD: ${DSH_AUTH_PASSWORD:?set DSH_AUTH_PASSWORD (12+ characters) in .env}
+      DSH_PUBLIC_URL: "https://${HTTPS_ACCESS_HOST}:${DSH_HOST_PORT:-10443}"
+      DSH_HOME: /data/dsh
+      DSH_TELEMETRY_DISABLED: "1"
+      NARB_DISABLE_NATIVE_CACHE: "1"
+    volumes:
+      - ./data/dsh:/data/dsh
+      - ./data/workspace:/workspace
+      - ./data/certs:/data/certs
+      - /etc/localtime:/etc/localtime:ro
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=256m
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl -fsSk --max-time 5 https://127.0.0.1:8443/healthz >/dev/null || exit 1"
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 45s
+      retries: 3
+    labels:
+      createdBy: "Apps"

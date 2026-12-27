@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Verify version files and script syntax
+        run: |
+          node scripts/verify-version.mjs
+          for file in scripts/*.mjs gateway/src/*.mjs gateway/test/*.mjs; do node --check "$file"; done
+          bash -n scripts/smoke-test.sh docker/entrypoint.sh
+
+      - name: Render 1Panel app template
+        run: node scripts/render-1panel.mjs --out dist/1panel --version "$(tr -d '\r\n' < VERSION)"
+
+      - name: Validate rendered 1Panel app
+        run: |
+          version="$(tr -d '\r\n' < VERSION)"
+          app="dist/1panel/dsh-custom"
+          test -f "$app/data.yml"
+          test -f "$app/README.md"
+          test -f "$app/README_en.md"
+          test -f "$app/logo.png"
+          test -f "$app/${version}/data.yml"
+          test -f "$app/${version}/docker-compose.yml"
+          test -f "$app/latest/data.yml"
+          test -f "$app/latest/docker-compose.yml"
+          grep -q "ghcr.io/ban-sky/dsh-selfhosted:${version}" "$app/${version}/docker-compose.yml"
+          grep -q 'ghcr.io/ban-sky/dsh-selfhosted:latest' "$app/latest/docker-compose.yml"
+          ! grep -rq '__DSH_VERSION__' "$app"
+
+      - name: Gateway tests
+        working-directory: gateway
+        run: npm test
+
+      - name: Validate Compose configuration
+        env:
+          HTTPS_ACCESS_HOST: localhost
+          DSH_AUTH_USERNAME: admin
+          DSH_AUTH_PASSWORD: test-password-123
+        run: |
+          version="$(tr -d '\r\n' < VERSION)"
+          docker compose -f docker-compose.yml config --quiet
+          CONTAINER_NAME=dsh-custom \
+            HTTPS_ACCESS_HOST=localhost \
+            DSH_AUTH_USERNAME=admin \
+            DSH_AUTH_PASSWORD=test-password-123 \
+            PANEL_APP_PORT_HTTPS=10443 \
+            docker compose -f "dist/1panel/dsh-custom/${version}/docker-compose.yml" config --quiet
