@@ -61,7 +61,7 @@ jobs:
           node scripts/verify-version.mjs
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add VERSION gateway/package.json Dockerfile .env.example CHANGELOG.md
+          git add VERSION gateway/package.json Dockerfile .env.example CHANGELOG.md README.md README.en.md
           if ! git diff --cached --quiet; then
             git commit -m "chore: 同步 DeepSeek Harness 至 v${VERSION}"
             git push origin "HEAD:${{ github.event.repository.default_branch }}"

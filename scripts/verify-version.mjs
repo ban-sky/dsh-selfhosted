@@ -39,6 +39,18 @@ if (!read('CHANGELOG.md').includes(`## [${version}]`)) {
   failures.push(`CHANGELOG.md has no entry for ${version}`);
 }
 
+for (const [file, pattern] of [
+  ['README.md', /当前版本：\*\*([^*]+)\*\*（对应官方 `dsh-v([^`]+)`）/],
+  ['README.en.md', /Current version: \*\*([^*]+)\*\* \(corresponds to official `dsh-v([^`]+)`\)/],
+]) {
+  const match = pattern.exec(read(file));
+  if (!match) {
+    failures.push(`${file} has no current-version line`);
+  } else if (match[1] !== version || match[2] !== version) {
+    failures.push(`${file} current version (${match[1]} / ${match[2]}) != VERSION (${version})`);
+  }
+}
+
 const expectedTag = process.env.EXPECTED_TAG || '';
 if (expectedTag && expectedTag !== `v${version}`) {
   failures.push(`tag (${expectedTag}) != v${version}`);

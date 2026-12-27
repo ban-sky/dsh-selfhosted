@@ -51,6 +51,20 @@ updateFile('.env.example', (content) =>
   content.replace(/^DSH_VERSION=.*$/m, `DSH_VERSION=${version}`),
 );
 
+// README version headers
+updateFile('README.md', (content) =>
+  content.replace(
+    /(当前版本：\*\*)[^*]+(\*\*（对应官方 `dsh-v)[^`]+(`）)/,
+    `$1${version}$2${version}$3`,
+  ),
+);
+updateFile('README.en.md', (content) =>
+  content.replace(
+    /(Current version: \*\*)[^*]+(\*\* \(corresponds to official `dsh-v)[^`]+(`\))/,
+    `$1${version}$2${version}$3`,
+  ),
+);
+
 // CHANGELOG: add an entry only when this version does not have one yet.
 updateFile('CHANGELOG.md', (content) => {
   if (content.includes(`## [${version}]`)) return content;
