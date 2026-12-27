@@ -117,7 +117,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ github.sha }}
+          # When called from sync-official.yml the release commit is pushed to
+          # the default branch during the run, so github.sha may predate it.
+          ref: ${{ github.event_name == 'workflow_call' && github.event.repository.default_branch || github.sha }}
 
       - name: Verify anonymous access to the image
         run: |
