@@ -4,7 +4,7 @@
 
 Self-hosted **DeepSeek Harness** that follows official releases, with a bundled HTTPS sign-in gateway, Docker Compose and a 1Panel app.
 
-Current version: **0.3.0-rc.5** (corresponds to official `dsh-v0.3.0-rc.5`)
+Current version: **0.4.0-rc.1** (corresponds to official `dsh-v0.4.0-rc.1`)
 
 ## Why this project
 
@@ -52,7 +52,7 @@ Alternatively, download `dsh-selfhosted-<version>.tar.gz` from Releases and extr
 | `DSH_AUTH_USERNAME` | yes | `admin` | Sign-in username (letters, digits, `.`, `_`, `-`; 1–64 chars) |
 | `DSH_AUTH_PASSWORD` | yes | — | Sign-in password, at least 12 characters |
 | `DSH_HOST_PORT` | no | `10443` | Host HTTPS port |
-| `DSH_VERSION` | no | current version | Image tag, e.g. `0.3.0-rc.5` |
+| `DSH_VERSION` | no | current version | Image tag; defaults to the current version |
 | `DSH_PUBLIC_URL` | no | `https://$HTTPS_ACCESS_HOST:$DSH_HOST_PORT` | URL users open in the browser |
 | `DSH_TLS_CERT` / `DSH_TLS_KEY` | no | — | In-container paths to custom certificate/key; set together |
 | `DSH_SESSION_TTL_HOURS` | no | `168` | Session lifetime (1–720 hours) |

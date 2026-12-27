@@ -4,7 +4,7 @@
 
 自托管版 **DeepSeek Harness**：跟随官方版本，自带独立的 HTTPS 登录网关，提供 Docker Compose 与 1Panel 应用。
 
-当前版本：**0.3.0-rc.5**（对应官方 `dsh-v0.3.0-rc.5`）
+当前版本：**0.4.0-rc.1**（对应官方 `dsh-v0.4.0-rc.1`）
 
 ## 为什么有这个项目
 
@@ -52,7 +52,7 @@ docker compose up -d
 | `DSH_AUTH_USERNAME` | 是 | `admin` | 登录用户名（字母、数字、`.`、`_`、`-`，1–64 位） |
 | `DSH_AUTH_PASSWORD` | 是 | — | 登录密码，至少 12 位 |
 | `DSH_HOST_PORT` | 否 | `10443` | 宿主机 HTTPS 端口映射 |
-| `DSH_VERSION` | 否 | 当前版本 | 镜像标签，例如 `0.3.0-rc.5` |
+| `DSH_VERSION` | 否 | 当前版本 | 镜像标签，默认与当前版本一致 |
 | `DSH_PUBLIC_URL` | 否 | `https://$HTTPS_ACCESS_HOST:$DSH_HOST_PORT` | 浏览器最终访问的 URL |
 | `DSH_TLS_CERT` / `DSH_TLS_KEY` | 否 | — | 自定义证书与私钥的容器内路径，需同时设置 |
 | `DSH_SESSION_TTL_HOURS` | 否 | `168` | 会话有效期（1–720 小时） |

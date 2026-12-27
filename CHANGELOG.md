@@ -2,6 +2,17 @@
 
 本项目版本号与 DeepSeek Harness 官方版本保持一致（例如官方 `dsh-v0.3.0-rc.5` 对应本项目 `v0.3.0-rc.5`）。日期均为 Asia/Shanghai 时区。
 
+## [0.4.0-rc.1] - 2026-12-27
+
+### Changed
+
+- 自动同步 DeepSeek Harness 官方版本至 `dsh-v0.4.0-rc.1`，Docker 镜像与 1Panel 应用配置同步更新。
+
+### Fixed
+
+- 修复通过 IP 直接访问时登录表单被误判为跨站请求、返回 403 `Forbidden` 的问题：登录页响应的 `Referrer-Policy` 由 `no-referrer` 改为 `same-origin`，避免 Chromium 在表单 POST 中发送 `Origin: null`；`Origin: null` 仍会被网关拒绝。
+- 网关测试新增 `Referrer-Policy` 与 `Origin: null` 的回归断言。
+
 ## [0.3.0-rc.5] - 2026-12-27
 
 ### Added
