@@ -2,6 +2,12 @@
 
 本项目版本与 DeepSeek Harness 官方版本对应：首个版本直接使用上游版本（例如 `0.3.0-rc.5`），后续项目修订追加 `-r<修订号>`（例如 `0.3.0-rc.5-r1`）。上游 DSH 版本记录在 `UPSTREAM_VERSION`。日期均为 Asia/Shanghai 时区。
 
+## [0.4.0-rc.2] - 2026-12-31
+
+### Changed
+
+- 自动同步 DeepSeek Harness 官方版本至 `dsh-v0.4.0-rc.2`，Docker 镜像、1Panel 应用配置与部署模板同步更新。
+
 ## [0.4.0-rc.1-r1] - 2026-12-29
 
 ### Changed

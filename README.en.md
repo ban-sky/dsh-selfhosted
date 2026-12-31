@@ -4,7 +4,7 @@
 
 Self-hosted **DeepSeek Harness** that follows the DSH version used by the official 1Panel app, with a bundled HTTPS sign-in gateway, Docker Compose and a 1Panel app.
 
-Current version: **0.4.0-rc.1-r1** (based on official `dsh-v0.4.0-rc.1`; project revision `r1`)
+Current version: **0.4.0-rc.2** (based on official `dsh-v0.4.0-rc.2`; project revision `r1`)
 
 ## Why this project
 
